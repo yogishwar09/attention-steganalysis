@@ -75,6 +75,13 @@ def test_end_to_end_train_eval_predict(tmp_path):
              str(data / "UERD" / "00001.png")])
     report = json.loads((tmp_path / "pred" / "00001_report.json").read_text())
     assert report["prediction"] in {"COVER", "STEGO"}
+    # The checkpoint's calibrated threshold must be used (not a hard-coded 0.5).
+    import torch
+
+    calibrated = torch.load(run / "best.pt", map_location="cpu", weights_only=False)["threshold"]
+    assert report["threshold"] == round(calibrated, 6)
+    assert report["prediction"] == ("STEGO" if report["stego_probability"] >= calibrated else "COVER")
+    assert report["threshold_source"] == "calibrated on validation set"
 
 
 def test_webapp_analyze(tmp_path):
@@ -100,3 +107,34 @@ def test_webapp_analyze(tmp_path):
                       content_type="multipart/form-data")
     assert bad.status_code == 400
     assert client.get("/samples/Cover/..%2Ftrain.py").status_code == 404
+
+    # Batch fast path, test-time augmentation and the ground-truth comparison for stego samples.
+    stego_key = next(x["key"] for x in client.get("/api/samples?all=1").get_json() if x["label"] == "stego")
+    lite = client.post("/api/analyze", json={"sample": stego_key, "light": True}).get_json()
+    assert "images" not in lite and 0 <= lite["report"]["stego_probability"] <= 1
+    full = client.post("/api/analyze", json={"sample": stego_key, "tta": True}).get_json()
+    assert full["report"]["tta"]["views"] == 8 and len(full["report"]["tta"]["probabilities"]) == 8
+    assert {"input", "gradcam", "residual", "changes"} <= set(full["images"])
+    assert 0 < full["ground_truth"]["changed_fraction"] < 1
+
+    model = client.get("/api/model").get_json()
+    assert model["layers"][0]["name"] == "srm" and len(model["srm_kernels"]) == 30
+    assert model["total_params"] == sum(layer["params"] for layer in model["layers"])
+    assert client.get("/api/metrics").get_json()["available"] is False  # no evaluate.py run yet
+
+    from evaluate import main as evaluate
+
+    evaluate(["--checkpoint", str(run / "best.pt"), "--workers", "0", "--device", "cpu"])
+    metrics = create_app(run / "best.pt", device="cpu").test_client().get("/api/metrics").get_json()
+    assert metrics["available"] and set(metrics["roc"]) >= {"all", "JMiPOD", "JUNIWARD", "UERD"}
+
+
+def test_threshold_calibration():
+    from steganalysis.metrics import best_threshold, roc_points
+
+    y = np.array([0, 0, 0, 1, 1, 1])
+    s = np.array([0.40, 0.42, 0.45, 0.47, 0.60, 0.90])  # scores shifted below 0.5
+    t = best_threshold(y, s)
+    assert 0.45 < t <= 0.47  # separates perfectly, where 0.5 would miss a stego image
+    pts = roc_points(np.repeat(y, 200), np.random.default_rng(0).random(1200), max_points=50)
+    assert len(pts["fpr"]) <= 50 and pts["fpr"][0] == 0 and pts["fpr"][-1] == 1

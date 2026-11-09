@@ -122,21 +122,32 @@ After editing any source file, regenerate the notebook: `python tools/build_kagg
 python webapp/app.py --checkpoint runs/demo/best.pt     # then open http://127.0.0.1:5055
 ```
 
-Upload a JPEG/PNG (or click a held-out test sample) to get:
-* the verdict, P(stego) and the decision threshold (with the ground truth for samples)
-* the input with the 3 most suspicious regions boxed, a Grad-CAM overlay and the CBAM spatial-attention overlay
-* a region table, file hash, and a downloadable JSON forensic report
+Four tabs, one per part of the proposed methodology:
+
+| Tab | What it does |
+|---|---|
+| **Analyse** | Upload a JPEG/PNG or click a held-out test sample. Shows Cover/Stego with P(stego), the decision margin and a confidence level. A layer viewer (with opacity slider and the top-3 regions boxed) switches between **Grad-CAM**, **CBAM spatial attention**, the **SRM noise residual** the CNN actually sees, and, for stego test samples, the **true changed pixels** with their correlation to Grad-CAM. Optional **test-time augmentation** averages the CNN over the 8 lossless flips/rotations and reports agreement. The **forensic report** prints (or saves as PDF) and downloads as JSON. |
+| **Batch screening** | Screen many images, or the whole held-out test set, at once. Gives verdict counts, accuracy/precision/recall/F1/AUC when ground truth is known, a P(stego) histogram against the threshold, a sortable/filterable table, and a CSV export. |
+| **Model performance** | Test-set Accuracy, Precision, Recall, F1, AUC, weighted AUC and P_E; ROC curves per embedding algorithm; confusion matrix; per-algorithm table; training loss and validation curves. Reads `eval_test/` next to the checkpoint, so run `evaluate.py` first. |
+| **Architecture** | Methodology steps mapped to code, the CNN layer by layer (output shapes, parameters), why each design choice was made, and the 30 SRM kernels. |
+
+The decision threshold defaults to the one **calibrated on the validation set** during training
+(the P_E point), because the network trains on crops but analyses full images. It can be
+adjusted on the Analyse tab. The Performance tab shows the metrics at both the calibrated
+threshold and 0.5. On the small synthetic demo the calibration is noisy; on ALASKA2's large
+validation set it is stable.
 
 Images are analysed at full resolution (up to 16 MP / 25 MB). Without `--checkpoint` it uses
 `$STEG_CHECKPOINT` or the newest `runs/*/best.pt`. To use a model trained on Kaggle,
-download `run/best.pt` from the notebook's Output tab and pass it with `--checkpoint`.
+download the `run/` folder from the notebook's Output tab and pass `run/best.pt` with `--checkpoint`.
+The Performance tab reads `run/eval_test/` from that folder.
 
 ## Outputs
 
 * `runs/<name>/best.pt`, `last.pt`: checkpoints (best by validation weighted AUC); `--resume` continues training
 * `runs/<name>/split.json`: train/val/test ids (split by photograph, no leakage)
 * `runs/<name>/history.json`: per-epoch loss and validation metrics
-* `runs/<name>/eval_test/metrics.json`, `roc_confusion.png`
+* `runs/<name>/eval_test/metrics.json` (at the calibrated threshold and at 0.5), `roc.json`, `roc_confusion.png`
 * `predictions/<image>_heatmap.png`, `<image>_report.json`
 
 ## Notes on metrics

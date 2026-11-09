@@ -23,7 +23,7 @@ from sklearn.metrics import roc_curve
 from torch.utils.data import DataLoader
 
 from steganalysis.data import COVER, AlaskaDataset, AlaskaIndex, load_split
-from steganalysis.metrics import classification_report
+from steganalysis.metrics import classification_report, roc_points
 from steganalysis.utils import load_checkpoint, pick_device
 from train import predict_loader
 
@@ -53,15 +53,25 @@ def main(argv=None):
     probs, labels, kinds = predict_loader(model, dl, device, args.split)
     kinds = np.array(kinds)
 
-    results = {"overall (cover vs all stego)": classification_report(labels, probs)}
+    # Threshold calibrated on the validation set during training (0.5 for old checkpoints).
+    thr = float(ckpt.get("threshold", 0.5))
+    print(f"decision threshold: {thr:.4f}" + (" (calibrated on validation)" if "threshold" in ckpt else ""))
+    results = {"overall (cover vs all stego)": classification_report(labels, probs, thr)}
+    roc = {"all": roc_points(labels, probs)}
     for alg in cfg["algorithms"]:
         m = (kinds == COVER) | (kinds == alg)
-        results[f"cover vs {alg}"] = classification_report(labels[m], probs[m])
+        results[f"cover vs {alg}"] = classification_report(labels[m], probs[m], thr)
+        roc[alg] = roc_points(labels[m], probs[m])
+    results["threshold"] = thr
+    results["at_threshold_0.5"] = classification_report(labels, probs, 0.5)
     (out / "metrics.json").write_text(json.dumps(results, indent=2))
+    (out / "roc.json").write_text(json.dumps(roc))
 
     keys = ["accuracy", "precision", "recall", "f1", "auc", "weighted_auc", "pe"]
     print(f"{'':32s}" + "".join(f"{k:>13s}" for k in keys))
     for name, r in results.items():
+        if not isinstance(r, dict) or name.startswith("at_"):
+            continue
         print(f"{name:32s}" + "".join(f"{r.get(k, float('nan')):13.4f}" for k in keys))
 
     fig, ax = plt.subplots(1, 2, figsize=(11, 4.5))
@@ -80,7 +90,7 @@ def main(argv=None):
     for (i, j), v in np.ndenumerate(cm):
         ax[1].text(j, i, str(v), ha="center", va="center", color="black", fontsize=12)
     ax[1].set(xticks=[0, 1], yticks=[0, 1], xticklabels=["Cover", "Stego"], yticklabels=["Cover", "Stego"],
-              xlabel="Predicted", ylabel="Actual", title="Confusion matrix (threshold 0.5)")
+              xlabel="Predicted", ylabel="Actual", title=f"Confusion matrix (threshold {thr:.3f})")
     fig.tight_layout()
     fig.savefig(out / "roc_confusion.png", dpi=150)
     print(f"saved {out / 'metrics.json'} and {out / 'roc_confusion.png'}")

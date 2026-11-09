@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from steganalysis.data import ALGORITHMS, AlaskaDataset, AlaskaIndex, save_split, split_ids
-from steganalysis.metrics import classification_report
+from steganalysis.metrics import best_threshold, classification_report
 from steganalysis.model import build_model, count_parameters
 from steganalysis.utils import pick_device
 
@@ -121,9 +121,12 @@ def main(argv=None):
     deadline = run_start + args.time_limit_hours * 3600 if args.time_limit_hours else None
     tty = sys.stderr.isatty()
 
+    threshold = 0.5
+
     def save(path: Path, epoch_done: int, best_score: float) -> None:
         torch.save({"model": net.state_dict(), "optimizer": opt.state_dict(), "epoch": epoch_done,
-                    "best": best_score, "history": history, "config": config}, path)
+                    "best": best_score, "history": history, "config": config,
+                    "threshold": threshold}, path)
 
     last_epoch_s = 0.0
     for epoch in range(start_epoch, args.epochs):
@@ -168,13 +171,15 @@ def main(argv=None):
             break
 
         probs, labels, _ = predict_loader(model, val_dl, device, "val")
-        val = classification_report(labels, probs)
+        threshold = best_threshold(labels, probs) if len(set(labels.tolist())) == 2 else 0.5
+        val = classification_report(labels, probs, threshold)
         rec = {"epoch": epoch + 1, "train_loss": running / max(seen, 1), "time_s": round(time.time() - t0, 1),
-               **{f"val_{k}": v for k, v in val.items()}}
+               "threshold": threshold, **{f"val_{k}": v for k, v in val.items()}}
         history.append(rec)
         last_epoch_s = time.time() - t0
         print(f"epoch {epoch + 1} done in {last_epoch_s / 60:.1f} min: loss={rec['train_loss']:.4f} val_acc={val['accuracy']:.4f} "
-              f"val_auc={val.get('auc', float('nan')):.4f} val_wauc={val.get('weighted_auc', float('nan')):.4f}")
+              f"val_auc={val.get('auc', float('nan')):.4f} val_wauc={val.get('weighted_auc', float('nan')):.4f} "
+              f"threshold={threshold:.3f}")
 
         score = val.get("weighted_auc", val["accuracy"])
         save(out / "last.pt", epoch, max(best, score))

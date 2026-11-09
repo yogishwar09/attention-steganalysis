@@ -26,7 +26,9 @@ from steganalysis.inference import Analyzer
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--checkpoint", required=True)
-    p.add_argument("--threshold", type=float, default=0.5)
+    p.add_argument("--threshold", type=float, default=None,
+                   help="decision threshold (default: the one calibrated on validation, else 0.5)")
+    p.add_argument("--tta", action="store_true", help="average over the 8 lossless flips/rotations")
     p.add_argument("--device", default="auto")
     p.add_argument("--out", default="predictions")
     p.add_argument("images", nargs="+")
@@ -41,7 +43,7 @@ def main(argv=None):
         # Same file name in different folders (e.g. Cover/00001 vs UERD/00001): prefix the folder.
         name = path.stem if path.stem not in used else f"{path.parent.name}_{path.stem}"
         used.add(name)
-        a = analyzer.analyze_file(path)
+        a = analyzer.analyze_file(path, tta=args.tta)
         label, prob = a.report["prediction"], a.report["stego_probability"]
 
         panels = [(a.rgb, "Input"), (a.gradcam_overlay, "Grad-CAM")]
