@@ -37,18 +37,6 @@ def min_pe(y_true: np.ndarray, y_score: np.ndarray) -> float:
     return float(np.min((fpr + (1 - tpr)) / 2))
 
 
-def best_threshold(y_true: np.ndarray, y_score: np.ndarray) -> float:
-    """Decision threshold at the P_E point (minimum of (FPR + FNR) / 2).
-
-    Chosen on the validation set: the network is trained on crops but analyses
-    full images, so its probabilities can shift and a fixed 0.5 is not optimal.
-    """
-    fpr, tpr, thr = skm.roc_curve(y_true, y_score)
-    i = int(np.argmin((fpr + (1 - tpr)) / 2))
-    t = float(thr[i])
-    return 0.5 if not np.isfinite(t) else float(np.clip(t, 1e-6, 1 - 1e-6))
-
-
 def roc_points(y_true: np.ndarray, y_score: np.ndarray, max_points: int = 200) -> dict:
     """ROC curve downsampled for plotting (always keeps both ends)."""
     fpr, tpr, _ = skm.roc_curve(y_true, y_score)
@@ -59,6 +47,7 @@ def roc_points(y_true: np.ndarray, y_score: np.ndarray, max_points: int = 200) -
 
 
 def classification_report(y_true, y_prob, threshold: float = 0.5) -> dict[str, float]:
+    """Metrics for P(stego) scores. At 0.5 the decision equals the classifier's argmax."""
     y_true = np.asarray(y_true).astype(int)
     y_prob = np.asarray(y_prob, dtype=np.float64)
     y_pred = (y_prob >= threshold).astype(int)

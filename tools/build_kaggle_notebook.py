@@ -23,6 +23,7 @@ SOURCES = [
     "steganalysis/gradcam.py",
     "steganalysis/utils.py",
     "steganalysis/inference.py",
+    "steganalysis/report.py",
     "train.py",
     "evaluate.py",
     "predict.py",
@@ -50,8 +51,9 @@ Project Stage I (CD753PC): K. Manasa, N. Anshika Nissi, P. Yogishwar. Guide: Dr.
 4. For long training use **Save Version → Save & Run All (Commit)**. It runs in the background
    for up to 12 hours, and everything in `/kaggle/working` is kept as the version's output.
 
-Pipeline: SRM high-pass filters → residual CNN with CBAM attention → P(stego), then evaluation
-(Accuracy, Precision, Recall, F1, AUC, ALASKA2 weighted AUC, P_E) and Grad-CAM / attention heatmaps.
+Proposed system architecture: input JPEG → preprocessing (decoding & normalisation) → high-pass
+residual extraction → CNN backbone → CBAM attention (channel → spatial) → classification layer (cover /
+stego) → prediction with confidence, Grad-CAM heatmap and forensic report.
 """
 
 FIND_DATA = r"""
@@ -68,13 +70,13 @@ print('GPUs:', [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_c
 
 CONFIG = """
 # ---- experiment settings -------------------------------------------------
-MODEL      = 'srm_cbam'   # 'srm_cbam' (attention CNN, from scratch) or 'effnet_cbam' (pretrained EfficientNet-B0 + CBAM)
+MODEL      = 'srm_cbam'   # the attention CNN: high-pass residuals -> CNN backbone -> CBAM -> classifier
 LIMIT      = 20000        # image ids to use (x4 versions). None = all 75,000
 EPOCHS     = 15
 CROP       = 256          # training crop (multiple of 8); evaluation uses the full 512x512 image
 BATCH      = 32
-LR         = 1e-3         # use 3e-4 for effnet_cbam
-WIDTH      = 32           # srm_cbam channel width
+LR         = 1e-3
+WIDTH      = 32           # CNN backbone channel width
 HOURS      = 11.0         # stop and save before Kaggle's 12-hour limit
 RUN        = '/kaggle/working/run'
 # To continue an earlier run: add that notebook version's output as an input and set its run folder here,
@@ -131,7 +133,7 @@ OUTRO = """
 * `run/best.pt`: best checkpoint (by validation weighted AUC); `run/last.pt`: latest, for resuming
 * `run/history.json`, `run/split.json`
 * `run/eval_test/metrics.json`, `run/eval_test/roc_confusion.png`: test-set results per algorithm
-* `predictions/*_heatmap.png`, `predictions/*_report.json`
+* `predictions/*_heatmap.png`, `predictions/*_report.pdf` (forensic report), `predictions/*_report.json`
 
 If training stopped at the time limit, start a new version with this one's output added as an input,
 set `RESUME_DIR`, and run again. Training continues from the last finished epoch.
@@ -150,7 +152,7 @@ def build() -> dict:
            "lower `LIMIT` or `EPOCHS` if a run would not fit in the time limit."), code(TRAIN),
         md("## 5. Training curves"), code(HISTORY),
         md("## 6. Test-set evaluation (cover vs each algorithm)"), code(EVAL),
-        md("## 7. Prediction with attention heatmaps + forensic report"), code(PREDICT),
+        md("## 7. Prediction, confidence, Grad-CAM heatmap and forensic report"), code(PREDICT),
         md(OUTRO),
     ]
     return {

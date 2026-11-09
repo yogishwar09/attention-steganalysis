@@ -1,7 +1,10 @@
-"""Train an attention-based CNN steganalyser on ALASKA2.
+"""Train the attention-based CNN steganalyser (cover vs stego) on ALASKA2 JPEGs.
+
+Loss: cross-entropy over the two classes of the classification layer.
+The best epoch (by validation weighted AUC) is kept as best.pt.
 
 Example:
-    python train.py --data-root data/alaska2 --model srm_cbam --epochs 30 --crop 256
+    python train.py --data-root data/alaska2 --epochs 30 --crop 256
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from steganalysis.data import ALGORITHMS, AlaskaDataset, AlaskaIndex, save_split, split_ids
-from steganalysis.metrics import best_threshold, classification_report
+from steganalysis.metrics import classification_report
 from steganalysis.model import build_model, count_parameters
 from steganalysis.utils import pick_device
 
@@ -29,9 +32,8 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data-root", required=True, help="folder containing Cover/ JMiPOD/ JUNIWARD/ UERD/")
     p.add_argument("--algorithms", nargs="+", default=list(ALGORITHMS))
-    p.add_argument("--model", default="srm_cbam", choices=["srm_cbam", "effnet_cbam"])
-    p.add_argument("--width", type=int, default=32, help="base channel width for srm_cbam")
-    p.add_argument("--no-pretrained", action="store_true", help="effnet_cbam: start from random weights")
+    p.add_argument("--model", default="srm_cbam", choices=["srm_cbam"])
+    p.add_argument("--width", type=int, default=32, help="base channel width of the CNN backbone")
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--batch-size", type=int, default=16, help="images per batch (cover+stego counted separately)")
     p.add_argument("--lr", type=float, default=1e-3)
@@ -58,7 +60,7 @@ def predict_loader(model, loader, device, desc="eval"):
     probs, labels, kinds = [], [], []
     for x, y, k in tqdm(loader, desc=desc, leave=False, disable=not sys.stderr.isatty()):
         logits = model(x.to(device, non_blocking=True))
-        probs.append(torch.sigmoid(logits.float()).cpu().numpy())
+        probs.append(torch.softmax(logits.float(), dim=1)[:, 1].cpu().numpy())  # P(stego)
         labels.append(y.numpy())
         kinds.extend(k)
     return np.concatenate(probs), np.concatenate(labels), kinds
@@ -91,8 +93,7 @@ def main(argv=None):
                           pin_memory=pin, drop_last=True, persistent_workers=args.workers > 0)
     val_dl = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, num_workers=args.workers, pin_memory=pin)
 
-    kwargs = {"pretrained": not args.no_pretrained} if args.model == "effnet_cbam" else {"width": args.width}
-    net = build_model(args.model, **kwargs).to(device)
+    net = build_model(args.model, width=args.width).to(device)
     print(f"model={args.model} params={count_parameters(net):,}")
     # Use every GPU (e.g. Kaggle's T4 x2). `net` stays the unwrapped model for saving.
     model = nn.DataParallel(net) if device.type == "cuda" and torch.cuda.device_count() > 1 else net
@@ -101,7 +102,7 @@ def main(argv=None):
 
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
                             lr=args.lr, weight_decay=args.weight_decay)
-    criterion = nn.BCEWithLogitsLoss()
+    criterion = nn.CrossEntropyLoss()
     use_amp = device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
@@ -121,12 +122,9 @@ def main(argv=None):
     deadline = run_start + args.time_limit_hours * 3600 if args.time_limit_hours else None
     tty = sys.stderr.isatty()
 
-    threshold = 0.5
-
     def save(path: Path, epoch_done: int, best_score: float) -> None:
         torch.save({"model": net.state_dict(), "optimizer": opt.state_dict(), "epoch": epoch_done,
-                    "best": best_score, "history": history, "config": config,
-                    "threshold": threshold}, path)
+                    "best": best_score, "history": history, "config": config}, path)
 
     last_epoch_s = 0.0
     for epoch in range(start_epoch, args.epochs):
@@ -171,17 +169,16 @@ def main(argv=None):
             break
 
         probs, labels, _ = predict_loader(model, val_dl, device, "val")
-        threshold = best_threshold(labels, probs) if len(set(labels.tolist())) == 2 else 0.5
-        val = classification_report(labels, probs, threshold)
+        val = classification_report(labels, probs)
         rec = {"epoch": epoch + 1, "train_loss": running / max(seen, 1), "time_s": round(time.time() - t0, 1),
-               "threshold": threshold, **{f"val_{k}": v for k, v in val.items()}}
+               **{f"val_{k}": v for k, v in val.items()}}
         history.append(rec)
         last_epoch_s = time.time() - t0
         print(f"epoch {epoch + 1} done in {last_epoch_s / 60:.1f} min: loss={rec['train_loss']:.4f} val_acc={val['accuracy']:.4f} "
-              f"val_auc={val.get('auc', float('nan')):.4f} val_wauc={val.get('weighted_auc', float('nan')):.4f} "
-              f"threshold={threshold:.3f}")
+              f"val_auc={val.get('auc', float('nan')):.4f} val_wauc={val.get('weighted_auc', float('nan')):.4f}")
 
-        score = val.get("weighted_auc", val["accuracy"])
+        # Best epoch by validation weighted AUC; accuracy breaks ties (e.g. several epochs at wAUC 1.0).
+        score = val.get("weighted_auc", val["accuracy"]) + 1e-6 * val["accuracy"]
         save(out / "last.pt", epoch, max(best, score))
         if score > best:
             best = score

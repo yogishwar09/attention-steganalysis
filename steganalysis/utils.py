@@ -20,8 +20,11 @@ def pick_device(name: str = "auto") -> torch.device:
 def load_checkpoint(path: str | Path, device: torch.device):
     ckpt = torch.load(path, map_location=device, weights_only=False)
     cfg = ckpt["config"]
-    kwargs = {"pretrained": False} if cfg["model"] == "effnet_cbam" else {"width": cfg.get("width", 32)}
-    model = build_model(cfg["model"], **kwargs).to(device)
-    model.load_state_dict(ckpt["model"])
+    try:
+        model = build_model(cfg["model"], width=cfg.get("width", 32)).to(device)
+        model.load_state_dict(ckpt["model"])
+    except (ValueError, RuntimeError) as e:
+        raise SystemExit(f"{path} was saved by an older version of the model ({e.__class__.__name__}). "
+                         "Retrain it with train.py.") from None
     model.eval()
     return model, ckpt

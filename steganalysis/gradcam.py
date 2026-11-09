@@ -1,8 +1,8 @@
 """Explainability: Grad-CAM and CBAM spatial-attention heatmaps.
 
-Grad-CAM (Selvaraju et al., 2017) weights the last feature maps by the gradient
-of the stego logit, highlighting regions that pushed the decision towards
-"stego". The CBAM spatial map shows where the network chose to look. Both are
+Grad-CAM (Selvaraju et al., 2017) weights the CBAM-refined feature maps by the
+gradient of the predicted class score, highlighting the regions that influenced
+the prediction. The CBAM spatial map shows where the network chose to look. Both are
 upsampled to the input size and scaled to [0, 1].
 """
 
@@ -33,14 +33,22 @@ class GradCAM:
         self._h1.remove()
         self._h2.remove()
 
-    def __call__(self, x: torch.Tensor) -> tuple[torch.Tensor, np.ndarray, np.ndarray | None]:
-        """Return (logits, gradcam maps (B,H,W), attention maps (B,H,W) or None)."""
+    def __call__(self, x: torch.Tensor, target: int | None = None) -> tuple[torch.Tensor, np.ndarray, np.ndarray | None]:
+        """Return (logits, gradcam maps (B,H,W), attention maps (B,H,W) or None).
+
+        ``target`` is the class to explain (0 cover, 1 stego); by default each
+        image's predicted class, i.e. the regions that drove its prediction.
+        """
         self.model.eval()
         x = x.clone().requires_grad_(False)
         self.model.zero_grad(set_to_none=True)
         with torch.enable_grad():
             logits = self.model(x)
-            logits.sum().backward()
+            if logits.dim() == 1:  # single-logit models
+                logits.sum().backward()
+            else:
+                idx = logits.argmax(1, keepdim=True) if target is None else torch.full_like(logits[:, :1], target, dtype=torch.long)
+                logits.gather(1, idx).sum().backward()
         weights = self._grads.mean(dim=(2, 3), keepdim=True)
         cam = F.relu((weights * self._acts).sum(dim=1, keepdim=True))
         cam = _norm(F.interpolate(cam, size=x.shape[2:], mode="bilinear", align_corners=False))

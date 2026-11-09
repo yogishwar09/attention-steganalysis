@@ -1,8 +1,9 @@
 """CBAM: Convolutional Block Attention Module (Woo et al., ECCV 2018).
 
-Channel attention picks *which* residual feature maps matter; spatial attention
-picks *where* in the image the evidence is. The spatial map of the last block
-is kept on ``last_spatial_map`` so it can be shown as an attention heatmap.
+Applied after the CNN backbone, as in the project architecture. Channel
+attention picks *which* feature maps matter; spatial attention then picks
+*where* in the image the evidence is. The last channel weights and spatial map
+are kept (``last_channel_weights``, ``last_spatial_map``) for visualisation.
 """
 
 from __future__ import annotations
@@ -43,9 +44,13 @@ class CBAM(nn.Module):
         self.ca = ChannelAttention(channels, reduction)
         self.sa = SpatialAttention(kernel_size)
         self.last_spatial_map: torch.Tensor | None = None
+        self.last_channel_weights: torch.Tensor | None = None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x * self.ca(x)
+        """Channel attention first, then spatial attention (Woo et al.)."""
+        c = self.ca(x)
+        self.last_channel_weights = c.detach()[:, :, 0, 0]
+        x = x * c
         s = self.sa(x)
         self.last_spatial_map = s.detach()
         return x * s

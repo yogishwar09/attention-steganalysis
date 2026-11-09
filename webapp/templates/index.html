@@ -3,133 +3,204 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StegoScope</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f5bd3'/%3E%3Ccircle cx='11' cy='11' r='5' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M15 15l4 4' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Image Steganalysis System</title>
+<link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=v) }}">
 <script>
-  try { const t = localStorage.getItem('stegoscope-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  try { const t = localStorage.getItem('steg-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
 </head>
 <body>
-<header>
-  <div class="bar">
+<header class="top">
+  <div class="wrap bar">
     <div class="brand">
       <div class="logo" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/><path d="M8.5 11h5M11 8.5v5" opacity=".7"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
       </div>
-      <div><h1>StegoScope</h1><p>Attention-based CNN for detecting content-adaptive image steganography</p></div>
+      <div>
+        <h1>Image Steganalysis System</h1>
+        <p>Attention-Based Deep Learning Framework for Detecting Content-Adaptive Image Steganography</p>
+      </div>
     </div>
-    <nav class="tabs" aria-label="Sections">
-      <a href="#analyse" data-view="analyse">Analyse</a>
-      <a href="#batch" data-view="batch">Batch screening</a>
-      <a href="#performance" data-view="performance">Model performance</a>
-      <a href="#architecture" data-view="architecture">Architecture</a>
-    </nav>
-    <button class="icon-btn" id="themeBtn" title="Toggle light / dark" aria-label="Toggle light or dark theme">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>
-    </button>
-  </div>
-  <div class="status-strip">
-    <span class="chip">Model <b>{{ info.model }}</b></span>
-    <span class="chip">Parameters <b>{{ '{:,}'.format(info.params) }}</b></span>
-    <span class="chip">Epoch <b>{{ info.epoch }}{% if info.epochs_planned %}/{{ info.epochs_planned }}{% endif %}</b></span>
-    {% if info.val_weighted_auc %}<span class="chip">Val wAUC <b>{{ '%.3f' % info.val_weighted_auc }}</b></span>{% endif %}
-    <span class="chip {{ 'ok' if info.calibrated }}">Threshold <b>{{ '%.3f' % info.threshold }}</b>{{ ' · calibrated' if info.calibrated }}</span>
-    <span class="chip">Device <b>{{ info.device }}</b></span>
-    {% if info.trained_on and 'synthetic' in info.trained_on %}<span class="chip" title="Results on this model show the pipeline works; they are not ALASKA2 results.">Trained on <b>synthetic data</b></span>{% endif %}
+    <div class="chips">
+      <span class="chip">Attention CNN · <b>{{ '{:,}'.format(info.params) }}</b> parameters</span>
+      {% if info.trained_on and 'synthetic' in info.trained_on %}<span class="chip warn" title="Demo model: shows the system working. Not ALASKA2 results.">Demo model · synthetic JPEGs</span>{% endif %}
+      <button class="icon-btn" id="themeBtn" aria-label="Toggle light or dark theme" title="Light / dark">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>
+      </button>
+    </div>
   </div>
 </header>
 
-<main>
-  <!-- ================= ANALYSE ================= -->
-  <section class="view" id="view-analyse">
-    <div class="cols">
-      <div class="stack">
-        <div class="card">
-          <h2>1 · Input image</h2>
-          <label class="drop" id="drop">
-            <input type="file" id="file" accept="image/jpeg,image/png,image/bmp,image/tiff" hidden>
-            <strong>Drop an image or click to choose</strong>
-            <span>JPEG or PNG, up to {{ max_mb }} MB. Analysed at full resolution: resizing would erase the ±1 stego signal.</span>
-          </label>
-        </div>
-        <div class="card">
-          <h2>2 · Detection settings</h2>
-          <div class="opt">
-            <label for="tta">Test-time augmentation</label>
-            <span class="switch"><input type="checkbox" id="tta" role="switch"><span></span></span>
-            <small>Averages the CNN over 8 lossless flips/rotations. More reliable verdict; ~8× slower.</small>
-          </div>
-          <div class="opt">
-            <label for="thr">Decision threshold <span class="num" id="thrVal"></span></label>
-            <button class="link-btn" id="thrReset">Reset</button>
-            <div class="slider-row"><input type="range" id="thr" min="0.01" max="0.99" step="0.01"></div>
-            <small id="thrNote"></small>
-          </div>
-        </div>
-        <div class="card">
-          <h2>Held-out test samples</h2>
-          <div class="samples" id="samples"></div>
-          <p class="note" id="sampleHint" style="margin:10px 0 0">Never seen during training. For stego samples the original cover is known, so the true changes can be shown.</p>
-        </div>
+<main class="wrap">
+  <!-- ============ Use case: Upload Image / Request Steganalysis ============ -->
+  <section class="card" id="upload" aria-labelledby="uploadTitle">
+    <div class="sec-head">
+      <span class="num">1</span>
+      <div><h2 id="uploadTitle">Upload Image</h2><p>The system accepts JPEG images for analysis.</p></div>
+    </div>
+    <div class="upload-grid">
+      <div>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".jpg,.jpeg,image/jpeg" hidden>
+          <span class="drop-empty" id="dropEmpty">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+            <strong>Drop a JPEG image here or click to choose</strong>
+            <span>.jpg / .jpeg, up to {{ max_mb }} MB. Analysed at full resolution.</span>
+          </span>
+          <span class="drop-preview" id="dropPreview" hidden>
+            <img id="previewImg" alt="Selected image">
+            <span class="file-meta" id="fileMeta"></span>
+          </span>
+        </label>
+        <p class="err" id="uploadErr" hidden></p>
       </div>
+      <div class="samples-box">
+        <h3>Or choose a sample JPEG</h3>
+        <p class="muted">Held-out test images, never used in training.</p>
+        <div class="samples" id="samples"></div>
+      </div>
+    </div>
+    <div class="request-row">
+      <button class="btn primary" id="requestBtn" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        Request Steganalysis
+      </button>
+      <ol class="include-chain" id="chain" aria-label="Steganalysis steps">
+        <li data-step="preprocess">Preprocess Image</li>
+        <li data-step="analyse">Analyse Image</li>
+        <li data-step="classify">Classify Image</li>
+      </ol>
+    </div>
+  </section>
 
-      <div class="card" id="result">
-        <div class="empty"><div>
-          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.5"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>
-          <p>Choose an image to classify it as <b>cover</b> or <b>stego</b>, see where the attention CNN looked, and produce a forensic report.</p>
-          <div class="steps-mini"><span>SRM filters</span><span>Residual CNN</span><span>CBAM attention</span><span>Grad-CAM</span><span>Report</span></div>
-        </div></div>
+  <!-- ============ Proposed System Architecture (live) ============ -->
+  <section class="card" id="arch" aria-labelledby="archTitle">
+    <div class="sec-head">
+      <span class="num">2</span>
+      <div><h2 id="archTitle">Proposed System Architecture</h2>
+        <p id="archSub">Each stage shows its output for the analysed image.</p></div>
+    </div>
+    <div class="flow" id="flow">
+      <div class="stage input" data-stage="input">
+        <h4>Input JPEG Image</h4><em>Cover or Stego Image</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><rect x="2" y="2" width="44" height="32" rx="3"/><path d="M6 30l12-13 9 9 6-6 11 10"/><circle cx="34" cy="10" r="3.5"/></svg></div>
+        <div class="foot"></div>
+      </div>
+      <div class="stage" data-stage="preprocess">
+        <h4>Image Preprocessing</h4><em>Decoding &amp; Normalisation</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><circle cx="24" cy="18" r="8"/><path d="M24 4v5M24 27v5M10 18h5M33 18h5M14 8l3.5 3.5M30.5 24.5L34 28M14 28l3.5-3.5M30.5 11.5L34 8"/></svg></div>
+        <div class="foot"></div>
+      </div>
+      <div class="stage" data-stage="residual">
+        <h4>High-Pass Residual Extraction</h4><em>Emphasise subtle variations</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><path d="M2 18h6l3-10 4 20 4-14 4 8 3-6 4 9 3-12 4 10 3-5h6"/></svg></div>
+        <div class="foot"></div>
+      </div>
+      <div class="stage" data-stage="backbone">
+        <h4>CNN Backbone</h4><em>Learn image features</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><rect x="6" y="6" width="12" height="24" rx="2"/><rect x="14" y="8" width="12" height="20" rx="2"/><rect x="22" y="10" width="12" height="16" rx="2"/><rect x="30" y="12" width="12" height="12" rx="2"/></svg></div>
+        <div class="foot"></div>
+      </div>
+      <div class="stage" data-stage="cbam">
+        <h4>CBAM Attention Module</h4><em>Channel → Spatial Attention</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><path d="M4 12l8-6h10v18l-8 6H4z"/><path d="M4 12h10v18M14 12l8-6"/><path d="M26 18h4M28 16v4"/><rect x="33" y="8" width="12" height="20" rx="1.5"/><path d="M33 15h12M33 21h12M37 8v20M41 8v20"/></svg></div>
+        <div class="foot"></div>
+      </div>
+      <div class="stage" data-stage="classifier">
+        <h4>Classification Layer</h4><em>Cover / Stego Prediction</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><g><circle cx="8" cy="8" r="2.5"/><circle cx="8" cy="18" r="2.5"/><circle cx="8" cy="28" r="2.5"/><circle cx="24" cy="12" r="2.5"/><circle cx="24" cy="24" r="2.5"/><circle cx="40" cy="12" r="2.5"/><circle cx="40" cy="24" r="2.5"/></g><path d="M10 8l12 4M10 8l12 16M10 18l12-6M10 18l12 6M10 28l12-16M10 28l12-4M26 12h12M26 12l12 12M26 24l12-12M26 24h12" opacity=".5"/></svg></div>
+        <div class="foot"></div>
+      </div>
+    </div>
+    <div class="outputs">
+      <div class="out prediction" data-stage="prediction">
+        <h4>Prediction</h4><em>Class &amp; Confidence</em>
+        <div class="pills"><span class="pill cover" id="pillCover">Cover</span><span class="pill stego" id="pillStego">Stego</span></div>
+        <div class="foot" id="predFoot"></div>
+      </div>
+      <div class="out gradcam" data-stage="gradcam">
+        <h4>Grad-CAM</h4><em>Visual Heatmap</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><rect x="2" y="2" width="44" height="32" rx="3"/><circle cx="28" cy="20" r="9" opacity=".35"/><circle cx="28" cy="20" r="4.5" opacity=".7"/></svg></div>
+        <div class="foot"></div>
+      </div>
+      <div class="out report" data-stage="report">
+        <h4>Forensic Report</h4><em>Classification Summary &amp; Heatmap</em>
+        <div class="vis"><svg viewBox="0 0 48 36"><rect x="10" y="2" width="22" height="30" rx="2"/><path d="M14 9h14M14 14h14M14 19h9"/><circle cx="32" cy="24" r="6"/><path d="M36.5 28.5L41 33"/></svg></div>
+        <div class="foot"></div>
       </div>
     </div>
   </section>
 
-  <!-- ================= BATCH ================= -->
-  <section class="view" id="view-batch" hidden>
-    <div class="cols">
-      <div class="stack">
-        <div class="card">
-          <h2>Images to screen</h2>
-          <label class="drop" id="bdrop">
-            <input type="file" id="bfile" accept="image/jpeg,image/png,image/bmp,image/tiff" multiple hidden>
-            <strong>Drop many images or click to choose</strong>
-            <span>Each image is classified by the CNN at full resolution.</span>
-          </label>
-          <div class="row" style="margin-top:12px">
-            <button class="btn ghost" id="bSamples">Screen all held-out test images</button>
+  <!-- ============ Use case: View Results (Results + Heatmap + Report) ============ -->
+  <section id="results" hidden aria-labelledby="resultsTitle">
+    <div class="sec-head standalone">
+      <span class="num">3</span>
+      <div><h2 id="resultsTitle">View Results</h2><p>Prediction result, confidence score, attention heatmap and forensic report.</p></div>
+    </div>
+    <div class="results-grid">
+      <div class="card" id="predictionCard">
+        <h3>View Prediction Result</h3>
+        <div id="predictionBody"></div>
+      </div>
+      <div class="card" id="confidenceCard">
+        <h3>View Confidence Score</h3>
+        <div id="confidenceBody"></div>
+      </div>
+      <div class="card wide" id="heatmapCard">
+        <div class="row"><h3>View Attention Heatmap</h3><span class="spacer"></span>
+          <div class="seg" role="group" aria-label="Heatmap">
+            <button data-heat="gradcam" aria-pressed="true">Grad-CAM</button>
+            <button data-heat="attention" aria-pressed="false">CBAM spatial attention</button>
           </div>
-          <div class="opt" style="margin-top:8px">
-            <label for="btta">Test-time augmentation</label>
-            <span class="switch"><input type="checkbox" id="btta" role="switch"><span></span></span>
-            <small>8 views per image. Slower, more reliable.</small>
+        </div>
+        <div class="heat-grid">
+          <div>
+            <div class="viewer" id="viewer">
+              <img id="vBase" alt="Analysed JPEG image">
+              <img id="vHeat" class="layer" alt="">
+              <div id="vBoxes" class="layer"></div>
+            </div>
+            <div class="controls">
+              <label>Heatmap opacity <input type="range" id="opacity" min="0" max="1" step="0.05" value="0.5"></label>
+              <label><input type="checkbox" id="boxes" checked> Mark top-3 regions</label>
+            </div>
           </div>
-          <p class="note">Addresses the stated limitation that manual analysis of large image sets is slow. Uses the decision threshold set on the Analyse tab.</p>
+          <div>
+            <p id="heatDesc" class="desc"></p>
+            <div class="legend-bar"></div>
+            <div class="legend-scale"><span>low</span><span>high influence</span></div>
+            <h4 class="mini">Most suspicious regions</h4>
+            <table class="regions"><thead><tr><th>#</th><th>Position (x, y)</th><th>Size</th><th class="r">Score</th></tr></thead><tbody id="regionRows"></tbody></table>
+          </div>
         </div>
       </div>
-      <div class="stack" id="batchOut">
-        <div class="card"><div class="empty" style="min-height:300px"><div>
-          <p>Add images, or screen the whole held-out test set, to get a sortable verdict table, a probability distribution and a CSV export.</p>
-        </div></div></div>
+      <div class="card wide report-card" id="reportCard">
+        <div class="row"><h3>Generate Forensic Report</h3></div>
+        <div class="report-grid">
+          <dl class="kv" id="reportSummary"></dl>
+          <div class="report-actions">
+            <a class="btn report" id="pdfBtn" target="_blank" rel="noopener">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+              Generate Forensic Report (PDF)</a>
+            <a class="btn ghost" id="pdfDl">Download PDF</a>
+            <a class="btn ghost" id="jsonDl">Download JSON</a>
+            <p class="muted small">The report contains the classification summary, the confidence score, the Grad-CAM and attention heatmaps, the suspicious regions and the file's SHA-256 hash.</p>
+          </div>
+        </div>
       </div>
     </div>
-  </section>
-
-  <!-- ================= PERFORMANCE ================= -->
-  <section class="view" id="view-performance" hidden>
-    <div class="stack" id="perfOut"><div class="card"><div class="spinner"></div></div></div>
-  </section>
-
-  <!-- ================= ARCHITECTURE ================= -->
-  <section class="view" id="view-architecture" hidden>
-    <div class="stack" id="archOut"><div class="card"><div class="spinner"></div></div></div>
+    <div class="again"><button class="btn ghost" id="againBtn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      Analyse another image</button></div>
   </section>
 </main>
 
-<div id="printReport" aria-hidden="true"></div>
+<footer class="wrap foot-credits">
+  <span>Project Stage – I (CD753PC) · Department of CSE (Data Science), MGIT</span>
+  <span>Guide: Dr. Barnali Gupta Banik · Team: K. Manasa (23261A6731), N. Anshika Nissi (23261A6743), P. Yogishwar (23261A6746)</span>
+</footer>
 
-<script>window.STEGO = {{ info | tojson }};</script>
-<script src="{{ url_for('static', filename='charts.js', v=v) }}"></script>
 <script src="{{ url_for('static', filename='app.js', v=v) }}"></script>
 </body>
 </html>

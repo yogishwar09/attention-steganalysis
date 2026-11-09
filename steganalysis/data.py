@@ -31,7 +31,7 @@ from torch.utils.data import Dataset
 
 COVER = "Cover"
 ALGORITHMS = ("JMiPOD", "JUNIWARD", "UERD")
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".pgm", ".bmp", ".tif", ".tiff"}
+IMAGE_EXTS = {".jpg", ".jpeg"}  # the system accepts JPEG images (as ALASKA2 provides)
 
 
 def index_folder(folder: Path) -> dict[str, Path]:
@@ -83,7 +83,11 @@ def load_split(path: Path) -> dict[str, list[str]]:
 
 
 def load_image(path: str | Path) -> torch.Tensor:
-    """Load an image as a float32 (3,H,W) tensor in 0..255 (no resizing, no rounding loss)."""
+    """Image acquisition + decoding: JPEG -> float32 (3,H,W) RGB tensor in 0..255.
+
+    No resizing (it would interpolate away the stego signal). Normalisation to
+    [0, 1] is the first stage of the model (model.Preprocess).
+    """
     arr = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
     return torch.from_numpy(arr).permute(2, 0, 1).contiguous()
 
@@ -151,4 +155,4 @@ class AlaskaDataset(Dataset):
             x = x[:, top:top + self.crop, left:left + self.crop]
         if self.augment:
             x = self._augment(x, rng)
-        return x, torch.tensor(label, dtype=torch.float32), kind
+        return x, torch.tensor(label, dtype=torch.long), kind

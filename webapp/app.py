@@ -1,14 +1,17 @@
-"""StegoScope: web prototype for the attention-CNN steganalyser.
+"""Image Steganalysis System: web application.
 
-Tabs (one per step of the proposed methodology):
-  Analyse      one image -> verdict, Grad-CAM / CBAM attention / SRM residual layers,
-               optional 8-view test-time augmentation, printable forensic report
-  Batch        screen many images at once, sortable results, CSV export
-  Performance  Accuracy, Precision, Recall, F1, AUC, weighted AUC, ROC, confusion
-               matrix and training curves of the loaded checkpoint
-  Architecture the pipeline and the CNN layer by layer
+Implements the project's use case diagram:
 
-    python webapp/app.py --checkpoint runs/demo/best.pt --port 5055
+    User -> Upload Image
+         -> Request Steganalysis  (includes Preprocess Image -> Analyse Image -> Classify Image)
+         -> View Prediction Result / View Confidence Score / View Attention Heatmap
+         -> Generate Forensic Report
+         => View Results (results + heatmap + report)
+
+and shows the Proposed System Architecture live: every stage's output for the
+analysed image.
+
+    python webapp/app.py --checkpoint runs/demo_jpeg/best.pt --port 5055
 """
 
 from __future__ import annotations
@@ -19,33 +22,43 @@ import io
 import json
 import os
 import sys
+import threading
+import uuid
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 from flask import Flask, abort, jsonify, render_template, request, send_file
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from steganalysis.data import COVER, index_folder  # noqa: E402
-from steganalysis.inference import Analyzer, change_map  # noqa: E402
+from steganalysis.inference import Analysis, Analyzer, NotJPEGError  # noqa: E402
+from steganalysis.report import forensic_report_pdf  # noqa: E402
 
 MAX_UPLOAD_MB = 25
-MAX_PIXELS = 16_000_000  # full-resolution analysis; refuse huge images rather than resize them
-HEAT_CMAP = "turbo"
+MAX_PIXELS = 16_000_000  # analysed at full resolution; refuse huge images rather than resize them
+KEEP_RESULTS = 32        # recent analyses kept in memory so their forensic report can be generated
 
 
-def _png_data_url(arr: np.ndarray) -> str:
+def _png(arr: np.ndarray) -> str:
     buf = io.BytesIO()
     Image.fromarray(arr).save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def _colorize(heat: np.ndarray, cmap: str = HEAT_CMAP) -> np.ndarray:
+def _cmap(m: np.ndarray, name: str) -> np.ndarray:
     import matplotlib
 
-    return (matplotlib.colormaps[cmap](heat)[..., :3] * 255).astype(np.uint8)
+    return (matplotlib.colormaps[name](m)[..., :3] * 255).astype(np.uint8)
+
+
+def _upscale(m: np.ndarray, size: int = 128) -> np.ndarray:
+    """Nearest-neighbour enlargement of a small map so its cells stay visible."""
+    k = max(1, size // max(m.shape))
+    return np.kron(m, np.ones((k, k)))
 
 
 def _find_checkpoint() -> Path | None:
@@ -56,8 +69,8 @@ def _find_checkpoint() -> Path | None:
     return found[0] if found else None
 
 
-def load_samples(analyzer: Analyzer) -> tuple[dict, list[str]]:
-    """All held-out test images (never seen in training), plus a featured subset for the gallery."""
+def load_samples(analyzer: Analyzer, per_kind: int = 2) -> list[dict]:
+    """A few held-out test JPEGs (never used in training) to try the system with."""
     cfg = analyzer.ckpt["config"]
     run_dir = Path(analyzer.checkpoint).parent
     data_root = Path(cfg.get("data_root", ""))
@@ -65,34 +78,51 @@ def load_samples(analyzer: Analyzer) -> tuple[dict, list[str]]:
         data_root = ROOT / data_root
     split_file = run_dir / "split.json"
     if not split_file.exists() or not (data_root / COVER).is_dir():
-        return {}, []
+        return []
     test_ids = json.loads(split_file.read_text())["test"]
-    kinds = [COVER, *cfg["algorithms"]]
-    samples, featured = {}, []
-    for k_i, kind in enumerate(kinds):
+    out = []
+    for k_i, kind in enumerate([COVER, *cfg["algorithms"]]):
         folder = data_root / kind
         if not folder.is_dir():
             continue
         idx = index_folder(folder)
-        for img_id in test_ids:
-            if img_id in idx:
-                samples[f"{kind}/{img_id}"] = {"kind": kind, "id": img_id, "path": idx[img_id],
-                                                "label": "cover" if kind == COVER else "stego"}
-        # Gallery: two different photos per kind.
-        featured += [f"{kind}/{i}" for i in [i for i in test_ids[k_i * 2:] if i in idx][:2]]
-    return samples, featured
-
-
-def load_metrics(analyzer: Analyzer) -> dict:
-    run_dir = Path(analyzer.checkpoint).parent
-    out: dict = {"available": False, "history": analyzer.ckpt.get("history") or []}
-    eval_dir = run_dir / "eval_test"
-    if (eval_dir / "metrics.json").exists():
-        out["metrics"] = json.loads((eval_dir / "metrics.json").read_text())
-        out["available"] = True
-    if (eval_dir / "roc.json").exists():
-        out["roc"] = json.loads((eval_dir / "roc.json").read_text())
+        for img_id in [i for i in test_ids[k_i * per_kind:] if i in idx][:per_kind]:
+            out.append({"key": f"{kind}/{img_id}", "kind": kind, "id": img_id, "path": idx[img_id]})
     return out
+
+
+def payload(a: Analysis, analysis_id: str) -> dict:
+    """JSON for the results page: report, every architecture stage's output, and the heatmaps."""
+    feats = [_png(_cmap(_upscale(f, 64), "gray")) for f in a.feature_maps[:4]]
+    cw = np.sort(a.channel_weights)[::-1]
+    stage_images = {
+        "input": _png(a.rgb),
+        "preprocess": _png(a.rgb),  # normalisation is a linear rescale; it looks identical
+        "residual": _png(a.residual_image),
+        "backbone": feats,
+        "spatial": _png(_cmap(_upscale(_spatial_cells(a)), "turbo")),
+    }
+    return {
+        "id": analysis_id,
+        "report": a.report,
+        "pipeline": a.pipeline,
+        "stages": stage_images,
+        "channel_weights": [round(float(v), 4) for v in cw[:: max(1, len(cw) // 64)]],
+        "heatmaps": {
+            "gradcam": _png(_cmap(a.gradcam, "jet")),
+            "attention": _png(_cmap(a.attention, "jet")),
+            "gradcam_overlay": _png(a.gradcam_overlay),
+        },
+    }
+
+
+def _spatial_cells(a: Analysis) -> np.ndarray:
+    """The CBAM spatial map at its native (h, w) cell resolution, for the architecture view."""
+    h, w = a.feature_maps[0].shape
+    m = a.attention
+    ys = (np.arange(h) + 0.5) * m.shape[0] / h
+    xs = (np.arange(w) + 0.5) * m.shape[1] / w
+    return m[ys.astype(int)][:, xs.astype(int)]
 
 
 def create_app(checkpoint: str | Path | None = None, device: str = "auto") -> Flask:
@@ -100,20 +130,13 @@ def create_app(checkpoint: str | Path | None = None, device: str = "auto") -> Fl
     if not checkpoint or not checkpoint.exists():
         raise SystemExit("No checkpoint found. Train one first (python train.py ...) or pass --checkpoint.")
     analyzer = Analyzer(checkpoint, device)
-    samples, featured = load_samples(analyzer)
+    samples = {s["key"]: s for s in load_samples(analyzer)}
+    results: OrderedDict[str, Analysis] = OrderedDict()
+    results_lock = threading.Lock()
 
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
-    # Cache-busting stamp for static files, so a browser never runs stale scripts after an update.
     static_version = str(int(max(f.stat().st_mtime for f in (Path(app.root_path) / "static").iterdir())))
-
-    def flag(name: str) -> bool:
-        v = request.args.get(name) or (request.get_json(silent=True) or {}).get(name) or request.form.get(name)
-        return str(v).lower() in {"1", "true", "yes", "on"}
-
-    def sample_payload(s: dict) -> dict:
-        return {"key": f"{s['kind']}/{s['id']}", "kind": s["kind"], "id": s["id"], "label": s["label"],
-                "url": f"/samples/{s['kind']}/{s['id']}"}
 
     @app.get("/")
     def index():
@@ -121,7 +144,7 @@ def create_app(checkpoint: str | Path | None = None, device: str = "auto") -> Fl
 
     @app.get("/favicon.ico")
     def favicon():
-        svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='#2f5bd3'/>"
+        svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='#3b2e7e'/>"
                "<circle cx='11' cy='11' r='5' fill='none' stroke='white' stroke-width='2'/>"
                "<path d='M15 15l4 4' stroke='white' stroke-width='2' stroke-linecap='round'/></svg>")
         return app.response_class(svg, mimetype="image/svg+xml")
@@ -130,71 +153,68 @@ def create_app(checkpoint: str | Path | None = None, device: str = "auto") -> Fl
     def info():
         return jsonify(analyzer.info)
 
-    @app.get("/api/model")
-    def model():
-        return jsonify(analyzer.summary())
-
-    @app.get("/api/metrics")
-    def metrics():
-        return jsonify(load_metrics(analyzer))
-
     @app.get("/api/samples")
     def list_samples():
-        keys = list(samples) if request.args.get("all") else featured
-        return jsonify([sample_payload(samples[k]) for k in keys if k in samples])
+        return jsonify([{"key": s["key"], "kind": s["kind"], "id": s["id"], "name": s["path"].name,
+                         "url": f"/samples/{s['key']}"} for s in samples.values()])
 
     @app.get("/samples/<kind>/<img_id>")
     def sample_image(kind: str, img_id: str):
         s = samples.get(f"{kind}/{img_id}")  # only whitelisted files are served
         if not s:
             abort(404)
-        return send_file(s["path"])
+        return send_file(s["path"], mimetype="image/jpeg")
 
     @app.post("/api/analyze")
     def analyze():
-        sample = None
+        """Request Steganalysis: preprocess -> analyse -> classify, plus Grad-CAM."""
         if "image" in request.files:
             f = request.files["image"]
-            raw, name = f.read(), f.filename or "upload"
+            raw, name = f.read(), f.filename or "upload.jpg"
         elif request.is_json and (key := (request.get_json(silent=True) or {}).get("sample")) in samples:
-            sample = samples[key]
-            raw, name = sample["path"].read_bytes(), sample["path"].name
+            raw, name = samples[key]["path"].read_bytes(), samples[key]["path"].name
         else:
-            return jsonify(error="Send an image file (field 'image') or a known sample."), 400
+            return jsonify(error="Upload a JPEG image first."), 400
         try:
-            img = Image.open(io.BytesIO(raw))
-            if img.width * img.height > MAX_PIXELS:
-                return jsonify(error=f"Image is {img.width}x{img.height}; the limit is {MAX_PIXELS // 1_000_000} MP."), 413
-            img.load()
-        except (UnidentifiedImageError, OSError):
-            return jsonify(error="That file is not an image this app can read (use JPEG or PNG)."), 400
+            with Image.open(io.BytesIO(raw)) as probe:
+                if probe.width * probe.height > MAX_PIXELS:
+                    return jsonify(error=f"Image is {probe.width}×{probe.height}; the limit is "
+                                         f"{MAX_PIXELS // 1_000_000} megapixels."), 413
+        except Exception:  # noqa: BLE001 - reported below by the JPEG check
+            pass
+        try:
+            a = analyzer.analyze_bytes(raw, name)
+        except NotJPEGError as e:
+            return jsonify(error=str(e)), 415
+        analysis_id = uuid.uuid4().hex
+        with results_lock:
+            results[analysis_id] = a
+            while len(results) > KEEP_RESULTS:
+                results.popitem(last=False)
+        return jsonify(payload(a, analysis_id))
 
-        light = flag("light")
-        a = analyzer.analyze(img, name, raw, tta=flag("tta"), light=light)
-        payload: dict = {"report": a.report,
-                         "truth": {"kind": sample["kind"], "label": sample["label"]} if sample else None}
-        if light:
-            return jsonify(payload)
+    def _get(analysis_id: str) -> Analysis:
+        with results_lock:
+            a = results.get(analysis_id)
+        if a is None:
+            abort(404)
+        return a
 
-        payload["images"] = {
-            "input": _png_data_url(a.rgb),
-            "gradcam": _png_data_url(_colorize(a.gradcam)),
-            "attention": _png_data_url(_colorize(a.attention)) if a.attention is not None else None,
-            "residual": _png_data_url(a.residual_image),
-        }
-        # For a stego test sample the cover is known: show where pixels were really changed,
-        # and how well the Grad-CAM heatmap lines up with that ground truth.
-        if sample and sample["kind"] != COVER:
-            cover = samples.get(f"{COVER}/{sample['id']}")
-            if cover:
-                cover_rgb = np.asarray(Image.open(cover["path"]).convert("RGB"))
-                if cover_rgb.shape == a.rgb.shape:
-                    density, frac = change_map(a.rgb, cover_rgb)
-                    corr = float(np.corrcoef(a.gradcam.ravel(), density.ravel())[0, 1]) if density.std() > 0 else 0.0
-                    payload["images"]["changes"] = _png_data_url(_colorize(density, "viridis"))
-                    payload["ground_truth"] = {"changed_fraction": round(frac, 6),
-                                               "gradcam_correlation": round(corr, 4)}
-        return jsonify(payload)
+    @app.get("/api/report/<analysis_id>.pdf")
+    def report_pdf(analysis_id: str):
+        """Generate Forensic Report: classification summary + heatmap, as a PDF."""
+        a = _get(analysis_id)
+        stem = Path(a.report["file"]).stem or "image"
+        return send_file(io.BytesIO(forensic_report_pdf(a)), mimetype="application/pdf",
+                         as_attachment=request.args.get("download") == "1",
+                         download_name=f"{stem}_forensic_report.pdf")
+
+    @app.get("/api/report/<analysis_id>.json")
+    def report_json(analysis_id: str):
+        a = _get(analysis_id)
+        stem = Path(a.report["file"]).stem or "image"
+        return send_file(io.BytesIO(json.dumps(a.report, indent=2).encode()), mimetype="application/json",
+                         as_attachment=True, download_name=f"{stem}_forensic_report.json")
 
     @app.errorhandler(413)
     def too_large(_e):
@@ -211,7 +231,7 @@ def main():
     p.add_argument("--device", default="auto")
     args = p.parse_args()
     app = create_app(args.checkpoint, args.device)
-    print(f"StegoScope on http://{args.host}:{args.port}")
+    print(f"Image Steganalysis System on http://{args.host}:{args.port}")
     app.run(host=args.host, port=args.port, threaded=True)
 
 
