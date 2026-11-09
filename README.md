@@ -116,6 +116,21 @@ epoch's duration. Kaggle gives 30 free GPU-hours per week.
 
 After editing any source file, regenerate the notebook: `python tools/build_kaggle_notebook.py`.
 
+## Web prototype: StegoScope
+
+```bash
+python webapp/app.py --checkpoint runs/demo/best.pt     # then open http://127.0.0.1:5055
+```
+
+Upload a JPEG/PNG (or click a held-out test sample) to get:
+* the verdict, P(stego) and the decision threshold (with the ground truth for samples)
+* the input with the 3 most suspicious regions boxed, a Grad-CAM overlay and the CBAM spatial-attention overlay
+* a region table, file hash, and a downloadable JSON forensic report
+
+Images are analysed at full resolution (up to 16 MP / 25 MB). Without `--checkpoint` it uses
+`$STEG_CHECKPOINT` or the newest `runs/*/best.pt`. To use a model trained on Kaggle,
+download `run/best.pt` from the notebook's Output tab and pass it with `--checkpoint`.
+
 ## Outputs
 
 * `runs/<name>/best.pt`, `last.pt`: checkpoints (best by validation weighted AUC); `--resume` continues training

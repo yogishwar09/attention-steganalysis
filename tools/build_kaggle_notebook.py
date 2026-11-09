@@ -22,6 +22,7 @@ SOURCES = [
     "steganalysis/metrics.py",
     "steganalysis/gradcam.py",
     "steganalysis/utils.py",
+    "steganalysis/inference.py",
     "train.py",
     "evaluate.py",
     "predict.py",

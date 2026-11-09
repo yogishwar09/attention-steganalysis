@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StegoScope</title>
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --ink: #14181f; --muted: #5d6573; --line: #e2e5ea;
+  --accent: #2f5bd3; --accent-ink: #ffffff; --soft: #eef2fb;
+  --stego: #c8372d; --stego-soft: #fbeceb; --cover: #1f8a5b; --cover-soft: #e8f5ee;
+  --shadow: 0 1px 2px rgba(20,24,31,.06), 0 4px 16px rgba(20,24,31,.05);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1216; --panel: #171b21; --ink: #e8ebf0; --muted: #98a1ae; --line: #262c35;
+    --accent: #7c9cf5; --accent-ink: #0f1216; --soft: #1c2433;
+    --stego: #f0776d; --stego-soft: #3a1f1e; --cover: #4fc48f; --cover-soft: #17302a;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif; }
+header { border-bottom: 1px solid var(--line); background: var(--panel); }
+.bar { max-width: 1240px; margin: 0 auto; padding: 14px 20px; display: flex; gap: 16px;
+  align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; }
+.brand p { margin: 0; color: var(--muted); font-size: 13px; }
+.logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--soft); color: var(--muted); }
+.chip b { color: var(--ink); font-weight: 600; }
+main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 20px;
+  grid-template-columns: 340px 1fr; align-items: start; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 16px; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 18px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+.drop { display: block; border: 1.5px dashed var(--line); border-radius: 10px; padding: 26px 14px; text-align: center; cursor: pointer;
+  transition: border-color .15s, background .15s; }
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--soft); }
+.drop strong { display: block; margin-bottom: 4px; }
+.drop span { color: var(--muted); font-size: 13px; }
+.samples { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 4px; }
+.sample { border: 1px solid var(--line); background: none; padding: 0; border-radius: 8px; overflow: hidden; cursor: pointer;
+  text-align: left; color: var(--ink); font: inherit; }
+.sample:hover, .sample.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--soft); }
+.sample img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.sample span { display: block; font-size: 11px; padding: 3px 6px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hint { color: var(--muted); font-size: 13px; margin: 14px 0 8px; }
+.empty { min-height: 420px; display: grid; place-items: center; text-align: center; color: var(--muted); }
+.empty div { max-width: 360px; }
+.verdict { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; padding: 16px; border-radius: 10px; margin-bottom: 18px; }
+.verdict.stego { background: var(--stego-soft); }
+.verdict.cover { background: var(--cover-soft); }
+.verdict .label { font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+.stego .label { color: var(--stego); } .cover .label { color: var(--cover); }
+.verdict .sub { color: var(--muted); font-size: 13px; }
+.meter { flex: 1; min-width: 220px; }
+.track { position: relative; height: 10px; border-radius: 999px; background: var(--line); }
+.fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
+.stego .fill { background: var(--stego); } .cover .fill { background: var(--cover); }
+.tick { position: absolute; top: -4px; width: 2px; height: 18px; background: var(--ink); opacity: .5; }
+.scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.truth { font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+.panels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 640px) { .panels { grid-template-columns: 1fr; } }
+figure { margin: 0; }
+.frame { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.frame img { display: block; width: 100%; image-rendering: pixelated; }
+.box { position: absolute; border: 2px solid #fff; outline: 1px solid rgba(0,0,0,.5); border-radius: 2px; }
+.box b { position: absolute; top: -1px; left: -1px; background: #fff; color: #000; font-size: 10px; padding: 0 4px; }
+figcaption { font-size: 13px; margin-top: 6px; }
+figcaption small { display: block; color: var(--muted); font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; }
+@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+td.num { font-family: var(--mono); }
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+dt { color: var(--muted); } dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+h3 { font-size: 14px; margin: 0 0 8px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; font-size: 14px; }
+.actions { margin-top: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.note { color: var(--muted); font-size: 12px; }
+.err { color: var(--stego); background: var(--stego-soft); padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent);
+  animation: spin .8s linear infinite; margin: 0 auto 10px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/><path d="M8.5 11h5M11 8.5v5" opacity=".7"/></svg>
+      </div>
+      <div><h1>StegoScope</h1><p>Attention-based CNN steganalysis</p></div>
+    </div>
+    <div class="chips">
+      <span class="chip">Model <b>{{ info.model }}</b></span>
+      <span class="chip">Epoch <b>{{ info.epoch }}</b></span>
+      {% if info.val_weighted_auc %}<span class="chip">Val wAUC <b>{{ '%.3f' % info.val_weighted_auc }}</b></span>{% endif %}
+      <span class="chip">Device <b>{{ info.device }}</b></span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Analyse an image</h2>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="image/jpeg,image/png,image/bmp,image/tiff" hidden>
+      <strong>Drop an image or click to choose</strong>
+      <span>JPEG or PNG, up to {{ max_mb }} MB. Analysed at full resolution (no resizing).</span>
+    </label>
+    <p class="hint" id="sampleHint">Or try a held-out test image (not used in training):</p>
+    <div class="samples" id="samples"></div>
+  </section>
+
+  <section class="card" id="result">
+    <div class="empty"><div>
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:.5">
+        <rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>
+      <p>Choose an image to see whether it hides data, where the model looked, and a forensic report.</p>
+    </div></div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let lastReport = null;
+
+async function loadSamples() {
+  const r = await fetch('/api/samples');
+  const list = await r.json();
+  if (!list.length) { $('#sampleHint').textContent = 'No sample images found next to this checkpoint.'; return; }
+  $('#samples').innerHTML = list.map(s => `
+    <button class="sample" data-key="${esc(s.key)}" title="${esc(s.kind)} ${esc(s.id)}">
+      <img src="${esc(s.url)}" alt="${esc(s.kind)} sample ${esc(s.id)}" loading="lazy">
+      <span>${esc(s.kind)}</span></button>`).join('');
+  document.querySelectorAll('.sample').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.sample').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    analyze({ json: { sample: b.dataset.key } });
+  }));
+}
+
+function busy() {
+  $('#result').innerHTML = '<div class="empty"><div><div class="spinner"></div>Analysing at full resolution…</div></div>';
+}
+
+async function analyze({ file, json }) {
+  busy();
+  let r;
+  try {
+    r = file
+      ? await fetch('/api/analyze', { method: 'POST', body: (() => { const f = new FormData(); f.append('image', file); return f; })() })
+      : await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) });
+  } catch (e) { return showError('Could not reach the server.'); }
+  const data = await r.json().catch(() => ({ error: `Server error (${r.status}).` }));
+  if (!r.ok || data.error) return showError(data.error || `Server error (${r.status}).`);
+  render(data);
+}
+
+function showError(msg) { $('#result').innerHTML = `<div class="err">${esc(msg)}</div>`; }
+
+function render({ report, images, truth }) {
+  lastReport = report;
+  const stego = report.prediction === 'STEGO';
+  const p = report.stego_probability;
+  const [w, h] = report.size;
+  let truthHtml = '';
+  if (truth) {
+    const correct = (truth.label === 'stego') === stego;
+    truthHtml = `<div class="truth">Ground truth: <b>${esc(truth.kind)}</b> (${esc(truth.label)}) — ${correct ? '✓ correct' : '✗ incorrect'}</div>`;
+  }
+  const boxes = report.suspicious_regions.map((r, i) => `<div class="box" style="left:${r.x / w * 100}%;top:${r.y / h * 100}%;width:${r.width / w * 100}%;height:${r.height / h * 100}%"><b>${i + 1}</b></div>`).join('');
+  const panel = (src, title, sub, extra = '') => src ? `
+    <figure><div class="frame"><img src="${src}" alt="${esc(title)}">${extra}</div>
+    <figcaption>${esc(title)}<small>${esc(sub)}</small></figcaption></figure>` : '';
+  $('#result').innerHTML = `
+    <div class="verdict ${stego ? 'stego' : 'cover'}">
+      <div><div class="label">${stego ? 'Stego detected' : 'Likely cover'}</div>
+        <div class="sub">P(stego) = ${p.toFixed(3)} · threshold ${report.threshold}</div></div>
+      <div class="meter">
+        <div class="track"><div class="fill" style="width:${(p * 100).toFixed(1)}%"></div>
+          <div class="tick" style="left:${report.threshold * 100}%"></div></div>
+        <div class="scale"><span>0 · cover</span><span>1 · stego</span></div>
+      </div>
+      ${truthHtml}
+    </div>
+    <div class="panels">
+      ${panel(images.input, 'Input', `${w}×${h}, top 3 regions boxed`, boxes)}
+      ${panel(images.gradcam, 'Grad-CAM', 'Regions that pushed the decision towards stego')}
+      ${panel(images.attention, 'CBAM spatial attention', 'Where the attention block chose to look')}
+    </div>
+    <div class="grid2">
+      <div><h3>Most suspicious regions</h3>
+        <table><thead><tr><th>#</th><th>x, y</th><th>size</th><th>score</th></tr></thead><tbody>
+        ${report.suspicious_regions.map((r, i) => `<tr><td>${i + 1}</td><td class="num">${r.x}, ${r.y}</td><td class="num">${r.width}×${r.height}</td><td class="num">${r.score.toFixed(3)}</td></tr>`).join('')}
+        </tbody></table></div>
+      <div><h3>Forensic report</h3><dl>
+        <dt>File</dt><dd>${esc(report.file)}</dd>
+        <dt>SHA-256</dt><dd>${esc((report.sha256 || '').slice(0, 32))}…</dd>
+        <dt>Model</dt><dd>${esc(report.model)} (epoch ${report.checkpoint_epoch})</dd>
+        <dt>Analysed</dt><dd>${esc(report.analysed_at)}</dd></dl></div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="dl">Download report (JSON)</button>
+      <span class="note">${esc(report.note)}</span>
+    </div>`;
+  $('#dl').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(lastReport, null, 2)], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob),
+      download: (lastReport.file.split('/').pop().replace(/\.[^.]+$/, '') || 'image') + '_report.json' });
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+}
+
+const drop = $('#drop'), input = $('#file');
+input.addEventListener('change', () => input.files[0] && analyze({ file: input.files[0] }));
+['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (f) analyze({ file: f }); });
+loadSamples();
+</script>
+</body>
+</html>

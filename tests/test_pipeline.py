@@ -75,3 +75,28 @@ def test_end_to_end_train_eval_predict(tmp_path):
              str(data / "UERD" / "00001.png")])
     report = json.loads((tmp_path / "pred" / "00001_report.json").read_text())
     assert report["prediction"] in {"COVER", "STEGO"}
+
+
+def test_webapp_analyze(tmp_path):
+    from tools.make_synthetic_alaska import main as make
+    from train import main as train
+    from webapp.app import create_app
+
+    data, run = tmp_path / "data", tmp_path / "run"
+    make(["--out", str(data), "--n", "24", "--size", "64"])
+    train(["--data-root", str(data), "--epochs", "1", "--batch-size", "8", "--width", "8",
+           "--workers", "0", "--device", "cpu", "--out", str(run)])
+    client = create_app(run / "best.pt", device="cpu").test_client()
+    assert client.get("/").status_code == 200
+    samples = client.get("/api/samples").get_json()
+    assert samples and {s["kind"] for s in samples} >= {"Cover"}
+    r = client.post("/api/analyze", json={"sample": samples[0]["key"]}).get_json()
+    assert r["report"]["prediction"] in {"COVER", "STEGO"} and r["truth"]["kind"] == samples[0]["kind"]
+    assert r["images"]["gradcam"].startswith("data:image/png;base64,")
+    with open(data / "Cover" / "00001.png", "rb") as fh:
+        up = client.post("/api/analyze", data={"image": (fh, "x.png")}, content_type="multipart/form-data")
+    assert up.status_code == 200 and up.get_json()["truth"] is None
+    bad = client.post("/api/analyze", data={"image": (__import__("io").BytesIO(b"nope"), "a.txt")},
+                      content_type="multipart/form-data")
+    assert bad.status_code == 400
+    assert client.get("/samples/Cover/..%2Ftrain.py").status_code == 404
