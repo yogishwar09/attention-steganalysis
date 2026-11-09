@@ -6,4 +6,3 @@ runs/
 predictions/
 .pytest_cache/
 .DS_Store
-.claude/
