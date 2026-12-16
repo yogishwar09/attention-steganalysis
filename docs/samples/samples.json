@@ -1,0 +1,50 @@
+[
+  {
+    "key": "Cover/00013",
+    "kind": "Cover",
+    "id": "00013",
+    "file": "Cover_00013.jpg"
+  },
+  {
+    "key": "Cover/00022",
+    "kind": "Cover",
+    "id": "00022",
+    "file": "Cover_00022.jpg"
+  },
+  {
+    "key": "JMiPOD/00060",
+    "kind": "JMiPOD",
+    "id": "00060",
+    "file": "JMiPOD_00060.jpg"
+  },
+  {
+    "key": "JMiPOD/00084",
+    "kind": "JMiPOD",
+    "id": "00084",
+    "file": "JMiPOD_00084.jpg"
+  },
+  {
+    "key": "JUNIWARD/00089",
+    "kind": "JUNIWARD",
+    "id": "00089",
+    "file": "JUNIWARD_00089.jpg"
+  },
+  {
+    "key": "JUNIWARD/00093",
+    "kind": "JUNIWARD",
+    "id": "00093",
+    "file": "JUNIWARD_00093.jpg"
+  },
+  {
+    "key": "UERD/00131",
+    "kind": "UERD",
+    "id": "00131",
+    "file": "UERD_00131.jpg"
+  },
+  {
+    "key": "UERD/00133",
+    "kind": "UERD",
+    "id": "00133",
+    "file": "UERD_00133.jpg"
+  }
+]

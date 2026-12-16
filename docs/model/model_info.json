@@ -1,0 +1,15 @@
+{
+  "model": "Attention CNN (SRM residuals + CNN backbone + CBAM)",
+  "checkpoint": "best.pt",
+  "epoch": 15,
+  "trained_on": "data/synthetic_jpeg",
+  "synthetic": true,
+  "algorithms": [
+    "JMiPOD",
+    "JUNIWARD",
+    "UERD"
+  ],
+  "val_weighted_auc": 1.0,
+  "params": 1252580,
+  "width": 16
+}

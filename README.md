@@ -4,6 +4,10 @@ Project Stage – I (CD753PC) · Department of CSE (Data Science), MGIT
 Guide: Dr. Barnali Gupta Banik
 Team: K. Manasa (23261A6731), N. Anshika Nissi (23261A6743), P. Yogishwar (23261A6746)
 
+**Live demo: https://yogishwar09.github.io/attention-steganalysis/**. Upload a JPEG (or pick a sample) and get the
+prediction, confidence score, Grad-CAM heatmap and forensic report. The model runs entirely in your browser
+(ONNX Runtime Web), so no image is uploaded anywhere.
+
 An image steganalysis system that classifies a JPEG image as a **cover** or **stego**
 image. It uses high-pass residual extraction and a CNN with a Convolutional Block
 Attention Module (CBAM), reports a **confidence score**, generates a **Grad-CAM heatmap**
@@ -41,6 +45,27 @@ Input JPEG image (cover or stego)
 cross-entropy over the two classes, AdamW, warm-up plus a cosine learning rate, balanced
 cover/stego pairs, lossless flips and rotations, and 8×8-aligned crops. The best epoch
 is chosen by validation weighted AUC.
+
+## Live demo on GitHub Pages (`docs/`)
+
+`docs/` is a browser-only version of the web application, served by GitHub Pages
+(Settings → Pages → Deploy from a branch → `main` / `/docs`). It has the same use cases,
+architecture view, heatmaps and forensic report (PDF and JSON) as `webapp/`, with no server:
+
+- `tools/export_onnx.py` exports the trained network to ONNX with every output the app shows.
+  Grad-CAM is computed in closed form inside the graph: the classification layer is global
+  average pooling + one linear layer, so the gradient-weighted map equals ReLU(Σ_k W[c,k]·A_k)
+  up to a positive scale.
+- The browser decodes the JPEG with libjpeg-turbo, giving the same pixels as Pillow, so the
+  in-browser results match `predict.py` (checked to 6 decimal places on the test samples).
+- Images over 1.6 megapixels are analysed on a centred 1024×1024 crop aligned to the 8×8 JPEG grid
+  (never resized), so the page stays fast on phones and laptops.
+
+To publish a different checkpoint (for example the ALASKA2 model from Kaggle), rebuild and push `docs/`:
+
+```
+python tools/build_site.py --checkpoint run/best.pt --data-root data/alaska2
+```
 
 ## Use case: the web application
 
